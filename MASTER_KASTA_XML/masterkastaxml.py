@@ -473,17 +473,22 @@ class Blacklist:
 
     ADULT_REGEXES = [
         re.compile(p, re.IGNORECASE) for p in [
-            r'\bвібратор[а-я]*\b', r'\bвибратор[а-я]*\b',
-            r'\bфалоімітатор[а-я]*\b', r'\bфаллоимитатор[а-я]*\b',
-            r'\bмастурбат[а-я]*\b', r'\bстрапон[а-я]*\b', r'\bдильдо\b', r'\bdildo\b',
-            r'анальн[а-я]*\s+пробк[а-я]*', r'пробк[а-я]*\s+анальн[а-я]*',
-            r'вагінальн[а-я]*\s+кульк[а-я]*', r'вагинальн[а-я]*\s+шарик[а-я]*',
-            r'помпа\s+(для\s+)?члена', r'насадка\s+(на\s+)?член', r'кільце\s+(на\s+)?член', r'кольцо\s+(на\s+)?член',
-            r'\bклітор[а-я]*\b', r'\bклитор[а-я]*\b',
-            r'\bкамасутра\b', r'\bkamasutra\b',
+            r'\bвібратор[\w]*\b', r'\bвибратор[\w]*\b',
+            r'\bфалоімітатор[\w]*\b', r'\bфаллоимитатор[\w]*\b',
+            r'\bмастурбат[\w]*\b', r'\bстрапон[\w]*\b', r'\bдильдо\b', r'\bdildo\b',
+            r'анальн[\w]*\s+пробк[\w]*', r'пробк[\w]*\s+анальн[\w]*',
+            r'вагінальн[\w]*\s+кульк[\w]*', r'вагинальн[\w]*\s+шарик[\w]*',
+            r'кульк[\w]*\s+кегел[\w]*', r'шарик[\w]*\s+кегел[\w]*',
+            r'помпа.*(член|пеніс|пенис)', r'насадка.*(член|пеніс|пенис)',
+            r'кільце.*(член|пеніс|пенис)', r'кольцо.*(член|пеніс|пенис)',
+            r'\bклітор[\w]*\b', r'\bклитор[\w]*\b',
+            r'\bкамасутр[\w]*\b', r'\bkamasutra[\w]*\b',
             r'30\s+бажань', r'пікантні\s+пригоди',
-            r'наручники\s+(хутрян|мехов|пухов|еротич|секс)',
-            r'коригувальн[а-я]*\s+труси', r'збільшення\s+сідниць'
+            r'наручник[\w]*.*(хутр|мех|пух|ерот|секс)|(хутр|мех|пух|ерот|секс)[\w]*.*наручник[\w]*',
+            r'коригувальн[\w]*\s+труси', r'збільшення\s+сідниць',
+            r'трусик[\w]*.*(відкрит|виріз|без\s+ластовиц|вырез)',
+            r'боді.*(сітк|сетк|комбідрес)', r'комбідрес.*сітк',
+            r'\bкляп[\w]*\b', r'\bбдсм\b', r'\bbdsm\b', r'\bфлоггер[\w]*\b'
         ]
     ]
 
@@ -511,8 +516,11 @@ class Blacklist:
 def load_blacklist():
     try:
         path = "blacklist.txt"
-        if not os.path.exists(path) and os.path.exists("../blacklist.txt"):
-            path = "../blacklist.txt"
+        if not os.path.exists(path):
+            for candidate in ["MASTER_KASTA_XML/blacklist.txt", "../blacklist.txt"]:
+                if os.path.exists(candidate):
+                    path = candidate
+                    break
         
         disable_all = False
         disabled_suppliers = set()
@@ -567,8 +575,11 @@ def load_blacklist():
 
 def load_kasta_colors(filepath="кОЛЬОРИ КАСТА.xlsx"):
     allowed_colors = set()
-    if not os.path.exists(filepath) and os.path.exists("../кОЛЬОРИ КАСТА.xlsx"):
-        filepath = "../кОЛЬОРИ КАСТА.xlsx"
+    if not os.path.exists(filepath):
+        for candidate in ["MASTER_KASTA_XML/кОЛЬОРИ КАСТА.xlsx", "../кОЛЬОРИ КАСТА.xlsx"]:
+            if os.path.exists(candidate):
+                filepath = candidate
+                break
     try:
         wb = openpyxl.load_workbook(filepath, read_only=True)
         sheet = wb.active
