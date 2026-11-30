@@ -687,6 +687,40 @@ def validate_markup_config():
     print(f"[КОНФІГ] Наценку перевірено: усі {len(SOURCES)} постачальників мають явні значення")
 
 
+def validate_safety_invariants():
+    """TDD Runtime Invariant Guard: перевіряє життєво важливі інваріанти перед запуском."""
+    # 1. Захист від відмови фільтра 18+
+    bl = Blacklist()
+    red_samples = [
+        "Анальна пробка з вібратором USB на пульті",
+        "Вібратор-яйце Spark of love з пультом",
+        "Реалістичний фалоімітатор 20 см",
+        "Вакуумна помпа для збільшення члена",
+        "Чашка Камасутра хамелеон",
+        "Наручники пухові червоні",
+        "Коригувальні труси збільшення сідниць"
+    ]
+    for sample in red_samples:
+        if not bl.is_adult_content(sample):
+            raise SystemExit(f"[БЕЗПЕКА] Критична помилка інваріанту: 18+ товар '{sample}' не розпізнано!")
+
+    green_samples = [
+        "Шуруповерт акумуляторний 18+1 режимів",
+        "Ортопедичний корсет для спини",
+        "Подушка для сидіння Egg Sitter",
+        "Кухонний фартух Найкраща мама"
+    ]
+    for sample in green_samples:
+        if bl.is_adult_content(sample):
+            raise SystemExit(f"[БЕЗПЕКА] Помилка надмірного блокування: безпечний товар '{sample}' заблоковано!")
+
+    # 2. Захист унікальності префіксів
+    prefixes = [s[0] for s in SOURCES]
+    if len(prefixes) != len(set(prefixes)):
+        raise SystemExit("[БЕЗПЕКА] Критична помилка: дублікати префіксів постачальників у SOURCES!")
+    print("[БЕЗПЕКА] Інваріанти захисту 18+ та структури перевірено успішно.")
+
+
 def get_markup(price_uah, cfg):
     tiers = cfg.get('markup_tiers')
     if tiers:
@@ -716,6 +750,7 @@ def process():
     print("--- СТАРТ ОБРОБКИ KASTA FEED ---")
 
     validate_markup_config()
+    validate_safety_invariants()
 
     live_rates = fetch_nbu_rates()
     FALLBACK_RATES.update(live_rates)
