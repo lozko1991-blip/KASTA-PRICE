@@ -434,22 +434,135 @@ def fetch_nbu_rates():
         return dict(FALLBACK_RATES)
 
 
+class Blacklist:
+    def __init__(self, raw_lines_count=0):
+        self.disable_all = False
+        self.disabled_suppliers = set()  # lowercase domains or prefixes
+        self.disabled_categories = set() # lowercase category names or IDs
+        self.disabled_ids = set()        # uppercase offer IDs
+        self.total_entries = raw_lines_count
+
+    def is_supplier_disabled(self, domain, id_prefix):
+        if self.disable_all:
+            return True
+        if domain.lower() in self.disabled_suppliers:
+            return True
+        if id_prefix.lower() in self.disabled_suppliers:
+            return True
+        return False
+
+    def is_category_disabled(self, category_id, category_name):
+        if self.disable_all:
+            return True
+        if category_id.lower() in self.disabled_categories:
+            return True
+        if category_name.lower() in self.disabled_categories:
+            return True
+        return False
+
+    def is_offer_disabled(self, offer_id, domain, id_prefix):
+        if self.disable_all:
+            return True
+        if domain.lower() in self.disabled_suppliers:
+            return True
+        if id_prefix.lower() in self.disabled_suppliers:
+            return True
+        if offer_id.upper() in self.disabled_ids:
+            return True
+        return False
+
+    ADULT_REGEXES = [
+        re.compile(p, re.IGNORECASE) for p in [
+            r'\bвібратор[а-я]*\b', r'\bвибратор[а-я]*\b',
+            r'\bфалоімітатор[а-я]*\b', r'\bфаллоимитатор[а-я]*\b',
+            r'\bмастурбат[а-я]*\b', r'\bстрапон[а-я]*\b', r'\bдильдо\b', r'\bdildo\b',
+            r'анальн[а-я]*\s+пробк[а-я]*', r'пробк[а-я]*\s+анальн[а-я]*',
+            r'вагінальн[а-я]*\s+кульк[а-я]*', r'вагинальн[а-я]*\s+шарик[а-я]*',
+            r'помпа\s+(для\s+)?члена', r'насадка\s+(на\s+)?член', r'кільце\s+(на\s+)?член', r'кольцо\s+(на\s+)?член',
+            r'\bклітор[а-я]*\b', r'\bклитор[а-я]*\b',
+            r'\bкамасутра\b', r'\bkamasutra\b',
+            r'30\s+бажань', r'пікантні\s+пригоди',
+            r'наручники\s+(хутрян|мехов|пухов|еротич|секс)',
+            r'коригувальн[а-я]*\s+труси', r'збільшення\s+сідниць'
+        ]
+    ]
+
+    def is_adult_content(self, text):
+        if not text:
+            return False
+        for pat in self.ADULT_REGEXES:
+            if pat.search(text):
+                return True
+        return False
+
+    def __contains__(self, offer_id):
+        if self.disable_all:
+            return True
+        if offer_id.upper() in self.disabled_ids:
+            return True
+        parts = offer_id.split('_', 1)
+        if len(parts) > 1:
+            prefix = parts[0].lower()
+            if prefix in self.disabled_suppliers:
+                return True
+        return False
+
+
 def load_blacklist():
     try:
         path = "blacklist.txt"
         if not os.path.exists(path) and os.path.exists("../blacklist.txt"):
             path = "../blacklist.txt"
+        
+        disable_all = False
+        disabled_suppliers = set()
+        disabled_categories = set()
+        disabled_ids = set()
+        raw_lines_count = 0
+        
         with open(path, "r", encoding="utf-8") as f:
-            ids = {
-                line.strip()
-                for line in f
-                if line.strip() and not line.strip().startswith('#')
-            }
-        print(f"Blacklist завантажено: {len(ids)} товарів з {path}")
-        return ids, len(ids)
+            for line in f:
+                line_clean = line.strip()
+                if not line_clean or line_clean.startswith('#'):
+                    continue
+                raw_lines_count += 1
+                val_upper = line_clean.upper()
+                val_lower = line_clean.lower()
+                
+                is_cat_rule = False
+                for prefix in ("category:", "cat:", "category_", "cat_"):
+                    if val_lower.startswith(prefix):
+                        rule_val = line_clean[len(prefix):].strip().lower()
+                        disabled_categories.add(rule_val)
+                        is_cat_rule = True
+                        break
+                
+                if is_cat_rule:
+                    continue
+                
+                if val_upper in ("ALL", "*", "VACATION", "DISABLE_ALL"):
+                    disable_all = True
+                elif "." in val_lower or val_lower in ("1000", "2222", "1100", "1200", "1300"):
+                    disabled_suppliers.add(val_lower)
+                else:
+                    disabled_ids.add(line_clean.upper())
+                    
+        blacklist_obj = Blacklist(raw_lines_count)
+        blacklist_obj.disable_all = disable_all
+        blacklist_obj.disabled_suppliers = disabled_suppliers
+        blacklist_obj.disabled_categories = disabled_categories
+        blacklist_obj.disabled_ids = disabled_ids
+        
+        if disable_all:
+            print(f"Blacklist: ЗАСТОСОВАНО РЕЖИМ ВІДПУСТКИ / ПОВНОГО ВИМКНЕННЯ ({path})")
+        else:
+            print(f"Blacklist завантажено з {path}: {len(disabled_suppliers)} постачальників, {len(disabled_categories)} категорій, {len(disabled_ids)} товарів вимкнено.")
+            
+        return blacklist_obj, raw_lines_count
+        
     except FileNotFoundError:
         print("blacklist.txt не знайдено — крок пропускається")
-        return set(), 0
+        return Blacklist(0), 0
 
 
 def load_kasta_colors(filepath="кОЛЬОРИ КАСТА.xlsx"):
@@ -748,9 +861,75 @@ def process():
                 continue
             offer_id  = f"{id_prefix}_{raw_id}" if id_prefix else raw_id
 
-            if offer_id in blacklisted_ids:
+            orig_cat = offer.findtext('categoryId') or ''
+            cat_id   = f"{prefix}{orig_cat}" if prefix else orig_cat
+            cat_element = final_categories.get(cat_id)
+            cat_name = cat_element.text if cat_element is not None else ""
+
+            # Перевірка на 18+ / інтимні товари
+            off_name_raw = get_name(offer)
+            off_desc_raw = get_description(offer)
+            adult_check_str = f"{off_name_raw} {off_desc_raw[:500]}"
+
+            if (blacklisted_ids.is_offer_disabled(offer_id, domain, id_prefix) or 
+                    blacklisted_ids.is_category_disabled(cat_id, cat_name) or
+                    blacklisted_ids.is_adult_content(adult_check_str)):
                 blacklist_hits[domain] += 1
                 count_blacklist += 1
+                
+                # Формуємо спрощений заблокований товар (available="false", stock_quantity="0")
+                vendor   = fix_text(offer.findtext('vendor') or '') or 'NoBrand'
+                
+                article  = get_article(offer)
+                if not article:
+                    article = f"ART-{offer_id}"
+                
+                name_ua  = ru_to_ua(get_name(offer)) or "Product"
+                if len(name_ua.strip()) < 3:
+                    name_ua = f"Товар {article}"
+                
+                price_nodes = offer.xpath('./price')
+                price_val   = 1000
+                if price_nodes and (price_nodes[0].text or '').strip():
+                    try:
+                        price_val = round(parse_price(price_nodes[0].text))
+                    except Exception:
+                        pass
+                
+                # Якщо категорія не знайдена у final_categories — використовуємо
+                # першу доступну категорію цього постачальника, щоб заблокований товар
+                # гарантовано потрапив у XML і Kasta скинула залишок до 0.
+                actual_cat_id = cat_id
+                if actual_cat_id not in final_categories:
+                    fallback = next(
+                        (cid for cid, dom in category_id_map.items()
+                         if dom == domain and cid in final_categories),
+                        None
+                    )
+                    if fallback:
+                        actual_cat_id = fallback
+
+                new_off = ET.Element("offer", id=offer_id, available="false")
+                ET.SubElement(new_off, "price").text          = str(price_val)
+                ET.SubElement(new_off, "stock_quantity").text = "0"
+                ET.SubElement(new_off, "currencyId").text     = "UAH"
+                ET.SubElement(new_off, "categoryId").text     = actual_cat_id
+                ET.SubElement(new_off, "vendor").text         = vendor
+                ET.SubElement(new_off, "article").text        = article
+                ET.SubElement(new_off, "name_ua").text        = name_ua[:250]
+                
+                # Додаємо перше фото (обов'язкове для Kasta)
+                pic_nodes = offer.findall('picture')
+                if pic_nodes and (pic_nodes[0].text or '').strip():
+                    ET.SubElement(new_off, "picture").text = pic_nodes[0].text.strip()
+                
+                # Додаємо обов'язкові параметри, щоб уникнути помилок валідації
+                ET.SubElement(new_off, "param", name="Колір").text = "Комбінований"
+                ET.SubElement(new_off, "param", name="Розмір").text = "-"
+                
+                # Маркуємо елемент, щоб він пройшов final_categories фільтр навіть з fallback
+                new_off.set('_blacklisted', '1')
+                processed_offers.append(new_off)
                 continue
 
             if offer_id in conflict_ids:
@@ -837,9 +1016,7 @@ def process():
                 desc_raw = get_description(offer)
                 desc     = ru_to_ua(clean_description(desc_raw, name_ua, vendor))
 
-                orig_cat = offer.findtext('categoryId') or ''
-                cat_id   = f"{prefix}{orig_cat}" if prefix else orig_cat
-
+                # cat_id вже обраховано на початку ітерації (рядок 841)
                 new_off = ET.Element("offer", id=offer_id, available="true")
 
                 ET.SubElement(new_off, "price").text          = str(price)
@@ -966,8 +1143,15 @@ def process():
     for offer in processed_offers:
         cat_id   = offer.findtext('categoryId')
         offer_id = offer.get('id', 'unknown')
+        is_blacklisted_offer = offer.get('_blacklisted') == '1'
+        # Атрибут-маркер видаляємо — він лише внутрішній і не повинен потрапити у XML
+        if is_blacklisted_offer:
+            del offer.attrib['_blacklisted']
         if cat_id and cat_id in final_categories:
             valid_offers.append(offer)
+        elif is_blacklisted_offer:
+            # Заблокований товар без категорії — пропускаємо тихо (сигнал вже прийшов через is_offer_disabled)
+            pass
         else:
             category_errors.append(
                 f"offer={offer_id} categoryId={cat_id} — категорія не знайдена, товар видалено"
@@ -1058,7 +1242,9 @@ def process():
                     len(inner_duplicates) > 0 or
                     len(category_errors) > 0)
 
-    if has_critical:
+    if blacklisted_ids.disable_all:
+        status = "🚷 ВІДПУСТКА / ВИМКНЕНО"
+    elif has_critical:
         status = "🔴 КРИТИЧНО"
     elif has_warnings:
         status = "🟡 УВАГА"
@@ -1095,8 +1281,9 @@ def process():
         elif "feed_error" in v:
             md.append(f"| {domain} | 🔴 ПОМИЛКА ЗАВАНТАЖЕННЯ | — | — | — | — | — | — |")
         else:
+            domain_label = f"{domain} (🚷 вимкнено)" if blacklisted_ids.is_supplier_disabled(domain, id_prefix) else domain
             md.append(
-                f"| {domain} "
+                f"| {domain_label} "
                 f"| {v.get('ok', 0)} "
                 f"| {v.get('low', 0)} "
                 f"| {v.get('not_avail', 0)} "
@@ -1114,6 +1301,8 @@ def process():
         v = report_stats.get(domain, {})
         if "http_error" in v or "feed_error" in v:
             md.append(f"| {domain} | — | — | — | — | — | — | — | — | — |")
+        elif blacklisted_ids.is_supplier_disabled(domain, id_prefix):
+            md.append(f"| {domain} (🚷 вимкнено) | — | — | — | — | — | — | — | — | — |")
         else:
             p_min = v.get('price_min', 0)
             p_max = v.get('price_max', 0)
@@ -1171,11 +1360,18 @@ def process():
         md.append("```")
 
     md.append("\n## 🚷 Blacklist")
-    if blacklist_count == 0:
+    if blacklist_count == 0 and not blacklisted_ids.disable_all:
         md.append("blacklist.txt не знайдено або порожній — крок пропущено")
     else:
-        md.append(f"Файл blacklist.txt завантажено: **{blacklist_count}** id у списку  ")
-        md.append(f"Видалено товарів з прайсу: **{sum(blacklist_hits.values())}**")
+        if blacklisted_ids.disable_all:
+            md.append("🌴 **РЕЖИМ ВІДПУСТКИ / ПОВНЕ ВИМКНЕННЯ** — усі товари вимкнено  ")
+        if blacklisted_ids.disabled_suppliers:
+            md.append(f"🔌 Вимкнені постачальники: **{', '.join(sorted(blacklisted_ids.disabled_suppliers))}**  ")
+        if blacklisted_ids.disabled_categories:
+            md.append(f"📂 Вимкнені категорії: **{', '.join(sorted(blacklisted_ids.disabled_categories))}**  ")
+        if blacklisted_ids.disabled_ids:
+            md.append(f"🚫 Вимкнені товари: **{len(blacklisted_ids.disabled_ids)}** штук  ")
+        md.append(f"Всього вимкнено товарів у прайсі: **{sum(blacklist_hits.values())}**")
 
     md.append(f"\n---")
     md.append(f"*Звіт сформовано автоматично: {now_str}*")

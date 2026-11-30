@@ -1,3 +1,6 @@
 MASTER_KASTA_XML/unused_eva/
 MASTER_KASTA_XML/old/
 MASTER_KASTA_XML/Masterkastanew.xml
+__pycache__/
+*.pyc
+MASTER_KASTA_XML/*.csv
