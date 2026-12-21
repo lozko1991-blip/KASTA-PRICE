@@ -14,7 +14,7 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // ─── Налаштування ─────────────────────────────────────────────────────────────
-const SOURCE_URL = 'https://www.websklad.biz.ua/wp-content/uploads/randomize_prom_84230.xml';
+const SOURCE_URL = 'https://www.websklad.biz.ua/wp-content/uploads/randomize_prom_84230_2026_09_25_07_02.xml';
 const OUT_FILE   = 'websklad.xml';   // зберігається у кореневій теці (feeds гілка)
 const MIN_PRICE  = 150;              // товари дешевші → видаляємо
 
@@ -141,7 +141,7 @@ function ensureSize(offerXml) {
   return offerXml.replace(/<\/offer>\s*$/i, '<size>-</size></offer>');
 }
 
-// ─── Націнка: 45%+40 грн (<=1000), 40%+50 грн (>1000), old_price (+20%), price_promo (-5%) ───
+// ─── Націнка: 40%+50 грн, old_price (+20%), price_promo (-5%) ───
 function applyMarkup(offerXml) {
   const mPrice = offerXml.match(/<price\b[^>]*>([\s\S]*?)<\/price>/i);
   if (!mPrice) return offerXml;
@@ -149,10 +149,8 @@ function applyMarkup(offerXml) {
   const srcPrice = Number(String(mPrice[1] ?? '').trim().replace(',', '.'));
   if (!Number.isFinite(srcPrice) || srcPrice <= 0) return offerXml;
 
-  // 1. Нова ціна продажу: 45%+40 грн (<=1000) або 40%+50 грн (>1000)
-  const newPrice = srcPrice <= 1000
-    ? Math.round(srcPrice * 1.45 + 40)
-    : Math.round(srcPrice * 1.40 + 50);
+  // 1. Нова ціна продажу: 40%+50 грн
+  const newPrice = Math.round(srcPrice * 1.40 + 50);
 
   // 2. Стара ціна (закреслена) — строго на 20% дорожча за ціну продажу
   const oldPrice = Math.round(newPrice * 1.20);
